@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>같은 모양 다를 뜻 — Homograph Quiz</title>
+<meta name="description" content="같은 철자지만 뜻이 다른 영어 단어(Homograph)를 문맥으로 맞히는 퀴즈" />
+<!--
+[앱 정보]
+- 제목: 같은 모양 다를 뜻
+- 활용 교과: 영어 (어휘/문맥 파악/다의어)
+- API: 없음 (내장 데이터 사용)
+- 기능: 라운드별 문장 제시 → 두 뜻 중 선택, 정오 피드백, 점수/진행도, 힌트(뜻의 앞글자), 오답 해설, 재시작, 최고점(localStorage)
+- 디자인: 애플 스타일의 심플한 디자인(글래스 카드, 라운드 코너, 미묘한 그라데이션)
+-->
+<style>
+  :root{
+    --bg-start:#f6f7fb; --bg-end:#eef1f7;
+    --card:#ffffff; --ink:#0b1220; --muted:#687089;
+    --brand:#2563eb; --brand-2:#60a5fa;
+    --good:#16a34a; --bad:#dc2626; --shadow:0 10px 30px rgba(16,24,40,.12);
+  }
+  /* Layout */
+  html,body{height:100%}
+  body{
+    margin:0; display:grid; place-items:center; min-height:100dvh;
+    background: radial-gradient(1200px 800px at 70% 10%, #e6ebf7 0 40%, transparent 60%),
+                linear-gradient(180deg,var(--bg-start),var(--bg-end));
+    font-family: ui-sans-serif, system-ui, -apple-system, "SF Pro Display", "Apple SD Gothic Neo", "Malgun Gothic", Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+    color:var(--ink);
+  }
+  .app{
+    width:min(92vw, 720px); padding:20px;
+  }
+  .headline{
+    display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px;
+  }
+  .title{
+    font-weight:900; letter-spacing:.2px; margin:0; font-size:clamp(22px, 3vw, 28px);
+    background: linear-gradient(180deg,#0b1220,#394150);
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+  }
+  .meta{
+    display:flex; gap:8px; align-items:center; color:var(--muted); font-size:13px;
+  }
+  .chip{padding:6px 10px; border-radius:999px; background:#fff; box-shadow:var(--shadow)}
+  .card{
+    background:color-mix(in srgb, var(--card) 90%, #ffffff 10%);
+    border:1px solid #e5e7ef; border-radius:16px; box-shadow:var(--shadow);
+    padding:18px; margin-bottom:14px;
+  }
+
+  /* Game area */
+  .status{display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:6px;}
+  .bar{
+    position:relative; height:10px; border-radius:999px; background:#eef2ff; overflow:hidden; flex:1;
+  }
+  .bar>i{position:absolute; inset:0; width:0%; background:linear-gradient(90deg,var(--brand),var(--brand-2));}
+  .score{font-weight:800; color:#111827}
+  .best{font-size:12px; color:var(--muted); margin-left:6px}
+
+  .prompt{
+    font-size:16px; color:var(--muted); margin:8px 0 10px;
+  }
+  .sentence{
+    font-size:20px; line-height:1.5; margin:6px 0 14px;
+  }
+  .blank{display:inline-block; min-width:3ch; border-bottom:2px dashed #c7cbe0; padding:0 2px}
+  .word-badge{display:inline-block; padding:6px 10px; border-radius:10px; background:#eef2ff; color:#1d4ed8; font-weight:800; margin-left:6px}
+
+  .choices{display:grid; gap:10px; grid-template-columns:1fr 1fr;}
+  .btn{
+    appearance:none; border:1px solid #dfe3ef; background:#fff; color:#0b1220; border-radius:12px;
+    padding:14px 12px; text-align:left; font-size:15px; font-weight:700; cursor:pointer;
+    box-shadow:0 4px 12px rgba(0,0,0,.05);
+    transition: transform .04s ease, border-color .2s ease, box-shadow .2s ease;
+  }
+  .btn:hover{ transform: translateY(-1px); border-color:#cfd6ea; box-shadow:0 6px 16px rgba(0,0,0,.08);}
+  .btn.good{outline:2px solid color-mix(in srgb, var(--good) 60%, #fff 40%); border-color:#86efac}
+  .btn.bad{outline:2px solid color-mix(in srgb, var(--bad) 60%, #fff 40%); border-color:#fecaca}
+
+  .actions{display:flex; gap:8px; margin-top:12px; align-items:center; flex-wrap:wrap}
+  .ghost{
+    background:#0b1220; color:#fff; border:none; padding:12px 14px; border-radius:12px; font-weight:900; cursor:pointer;
+    box-shadow:0 6px 16px rgba(16,24,40,.16);
+  }
+  .sub{background:#fff; color:#0b1220; border:1px solid #dfe3ef}
+  .ghost:disabled{opacity:.55; cursor:not-allowed}
+
+  .note{font-size:13px; color:var(--muted); margin-left:auto}
+  .hint{
+    display:inline-block; font-size:13px; color:#111827; background:#f1f5ff; border:1px solid #dbe3ff; padding:6px 8px; border-radius:8px;
+  }
+  .result{
+    margin-top:10px; padding:12px; border-radius:12px; border:1px solid #e7e9f4; background:#fbfbfe; color:#111827; display:none;
+  }
+  .result.show{display:block}
+  .result b{color:#111827}
+
+  /* Info panel */
+  .info-toggle{
+    display:inline-flex; gap:6px; align-items:center; font-size:12px; color:#334155; background:#fff;
+    border:1px solid #e5e7ef; border-radius:10px; padding:8px 10px; cursor:pointer; box-shadow:var(--shadow)
+  }
+  .appinfo{display:none}
+  .appinfo.open{display:block}
+  .appinfo dl{display:grid; grid-template-columns:120px 1fr; gap:4px 12px; margin:10px 0 0}
+  .appinfo dt{font-weight:800; color:#111827}
+  .appinfo dd{margin:0; color:#374151}
+
+  /* tiny */
+  @media (max-width:560px){
+    .choices{grid-template-columns:1fr}
+  }
+</style>
+</head>
+<body>
+  <main class="app" aria-label="같은 모양 다를 뜻 퀴즈">
+    <header class="headline">
+      <h1 class="title">같은 모양 다를 뜻</h1>
+      <div class="meta">
+        <span class="chip">영어 어휘</span>
+        <button id="infoBtn" class="info-toggle" type="button" aria-expanded="false" aria-controls="appinfo">ⓘ 앱 정보</button>
+      </div>
+    </header>
+
+    <!-- 앱 정보 -->
+    <section id="appinfo" class="appinfo card" role="note" aria-label="앱 정보">
+      <dl>
+        <dt>제목</dt><dd>같은 모양 다를 뜻</dd>
+        <dt>활용 교과</dt><dd>영어 (문맥 파악, 어휘 확장, 동형이의어)</dd>
+        <dt>API</dt><dd>없음 — 내장 데이터만 사용하므로 오프라인에서도 작동</dd>
+        <dt>기능</dt><dd>문장 속 빈칸에 맞는 뜻을 두 보기 중 선택 · 라운드 10문항 · 점수/진행도 · 힌트(뜻의 첫 글자) · 오답 해설 · 최고점 저장</dd>
+        <dt>디자인</dt><dd>애플 스타일의 심플한 디자인 (글래스 카드, 라운드 코너, 은은한 그라데이션)</dd>
+      </dl>
+    </section>
+
+    <!-- 게임 카드 -->
+    <section id="gameCard" class="card">
+      <div class="status" aria-live="polite">
+        <div class="bar" title="진행도"><i id="barFill" style="width:0%"></i></div>
+        <div class="score">점수 <b id="score">0</b>/<span id="total">10</span><span class="best" id="best">(최고 0)</span></div>
+      </div>
+
+      <p class="prompt">문장을 읽고 빈칸에 들어갈 <b>뜻</b>을 고르세요.</p>
+      <p class="sentence" id="sentence">Press <span class="blank">_____</span> to start.<span class="word-badge" id="wordTag">word</span></p>
+
+      <div class="choices">
+        <button id="choiceA" class="btn" type="button">A</button>
+        <button id="choiceB" class="btn" type="button">B</button>
+      </div>
+
+      <div class="actions">
+        <button id="hintBtn" class="ghost sub" type="button" aria-describedby="hintText">힌트</button>
+        <span id="hintText" class="hint" hidden>뜻의 첫 글자 표시</span>
+        <button id="nextBtn" class="ghost" type="button" disabled>다음</button>
+        <span class="note" id="note">1/10</span>
+      </div>
+
+      <div id="result" class="result" aria-live="polite"></div>
+    </section>
+
+    <!-- 풋터 -->
+    <footer style="text-align:center; color:var(--muted); font-size:12px;">
+      Made with HTML · CSS · JS — 배포: GitHub → Netlify (정적 단일 파일)
+    </footer>
+  </main>
+
+<script>
+(() => {
+  // ===== 데이터: 같은 철자 다른 뜻(동형이의어) =====
+  /** 각 항목:
+   *  word: 표제어
+   *  senses: [ {def, ex}, {def, ex} ]  // 2가지 뜻과 예문
+   *  ex 에는 ___ 로 빈칸 표시
+   */
+  const BANK = [
+    { word:'bat',
+      senses:[
+        {def:'a flying mammal (박쥐)', ex:'A ___ flew out of the cave at dusk.'},
+        {def:'a club used in sports (야구방망이)', ex:'He swung the ___ and hit a home run.'}
+      ] },
+    { word:'bark',
+      senses:[
+        {def:'the sound a dog makes (짖는 소리)', ex:'The dog began to ___ loudly at the mail carrier.'},
+        {def:'the outer covering of a tree (나무껍질)', ex:'The tree\'s ___ was rough and thick.'}
+      ] },
+    { word:'bow',
+      senses:[
+        {def:'to bend your body (허리를 굽혀 인사하다)', ex:'Please ___ to the audience.'},
+        {def:'a tied ribbon (리본 매듭)', ex:'She wore a pink ___ in her hair.'}
+      ] },
+    { word:'lead',
+      senses:[
+        {def:'to guide or be first (이끌다/선두가 되다)', ex:'Which path should we ___ the group down?'},
+        {def:'a heavy metal (납)', ex:'Old pipes may contain ___, which is unsafe.'}
+      ] },
+    { word:'tear',
+      senses:[
+        {def:'to rip (찢다)', ex:'Be careful not to ___ the paper.'},
+        {def:'a drop from the eye (눈물)', ex:'A single ___ rolled down his cheek.'}
+      ] },
+    { word:'row',
+      senses:[
+        {def:'to paddle a boat (노를 젓다)', ex:'Let\'s ___ across the lake.'},
+        {def:'a line of things (줄, 열)', ex:'We sat in the front ___ at the theater.'}
+      ] },
+    { word:'season',
+      senses:[
+        {def:'one of the four periods of the year (계절)', ex:'Spring is my favorite ___.'},
+        {def:'to add flavor to food (양념하다, 간하다)', ex:'Remember to ___ the soup with salt.'}
+      ] },
+    { word:'match',
+      senses:[
+        {def:'a contest (경기, 시합)', ex:'The soccer ___ will start at 3 p.m.'},
+        {def:'a small stick that makes fire (성냥)', ex:'He lit a ___ to start the campfire.'}
+      ] },
+    { word:'spring',
+      senses:[
+        {def:'the season after winter (봄)', ex:'Flowers bloom in ___.'},
+        {def:'to jump/leap suddenly (튀어 오르다)', ex:'Cats can ___ onto high shelves.'}
+      ] },
+    { word:'watch',
+      senses:[
+        {def:'to look at carefully (지켜보다)', ex:'Let\'s ___ the stars tonight.'},
+        {def:'a small clock you wear (손목시계)', ex:'My new ___ is waterproof.'}
+      ] },
+    { word:'date',
+      senses:[
+        {def:'a social meeting (데이트)', ex:'They went on a ___ to the museum.'},
+        {def:'a day of the month (날짜)', ex:'What is the ___ today?'}
+      ] },
+    { word:'park',
+      senses:[
+        {def:'to stop and leave a vehicle (주차하다)', ex:'You can ___ behind the building.'},
+        {def:'a public green area (공원)', ex:'Let\'s have lunch in the ___.'}
+      ] },
+    { word:'right',
+      senses:[
+        {def:'correct (맞는, 옳은)', ex:'Your answer is ___.'},
+        {def:'the opposite of left (오른쪽)', ex:'Turn ___ at the corner.'}
+      ] },
+    { word:'light',
+      senses:[
+        {def:'not heavy (가벼운)', ex:'This bag is very ___.'},
+        {def:'illumination (빛)', ex:'Turn on the ___ please.'}
+      ] },
+    { word:'pitcher',
+      senses:[
+        {def:'a jug for liquids (물 주전자)', ex:'Pour water from the ___.'},
+        {def:'a baseball player who throws (투수)', ex:'The ___ struck the batter out.'}
+      ] }
+  ];
+
+  // ===== 상태 =====
+  const TOTAL = 10;
+  let order = [];            // 문제 순서(섞인 인덱스)
+  let qIdx = 0;              // 0..TOTAL-1
+  let score = 0;
+  let current = null;        // {word, choices:[{def, ex, correct:boolean}, {..}], sentence, correctIdx}
+  const bestKey = 'homograph_best_score_v1';
+  let bestScore = Number(localStorage.getItem(bestKey) || 0);
+
+  // ===== DOM =====
+  const infoBtn = document.getElementById('infoBtn');
+  const appinfo = document.getElementById('appinfo');
+
+  const scoreEl = document.getElementById('score');
+  const totalEl = document.getElementById('total');
+  const bestEl  = document.getElementById('best');
+  const barFill = document.getElementById('barFill');
+  const sentenceEl = document.getElementById('sentence');
+  const wordTag = document.getElementById('wordTag');
+  const choiceA = document.getElementById('choiceA');
+  const choiceB = document.getElementById('choiceB');
+  const nextBtn = document.getElementById('nextBtn');
+  const hintBtn = document.getElementById('hintBtn');
+  const hintText = document.getElementById('hintText');
+  const note = document.getElementById('note');
+  const result = document.getElementById('result');
+
+  // ===== 초기화 =====
+  totalEl.textContent = TOTAL;
+  bestEl.textContent = `(최고 ${bestScore})`;
+  makeOrder();
+  loadQuestion();
+
+  // ===== 이벤트 =====
+  infoBtn.addEventListener('click', () => {
+    appinfo.classList.toggle('open');
+    infoBtn.setAttribute('aria-expanded', appinfo.classList.contains('open') ? 'true' : 'false');
+  });
+
+  choiceA.addEventListener('click', () => pick(0));
+  choiceB.addEventListener('click', () => pick(1));
+  nextBtn.addEventListener('click', next);
+  hintBtn.addEventListener('click', showHint);
+  document.addEventListener('keydown', (e) => {
+    if(e.key === '1') pick(0);
+    if(e.key === '2') pick(1);
+    if(e.key === 'Enter' && !nextBtn.disabled) next();
+    if(e.key.toLowerCase() === 'h') showHint();
+  });
+
+  // ===== 로직 =====
+  function makeOrder(){
+    const idxs = [...Array(BANK.length).keys()];
+    // 셔플
+    for(let i=idxs.length-1;i>0;i--){
+      const j = Math.floor(Math.random()*(i+1));
+      [idxs[i], idxs[j]] = [idxs[j], idxs[i]];
+    }
+    order = idxs.slice(0, TOTAL);
+    qIdx = 0;
+    score = 0;
+    scoreEl.textContent = '0';
+    updateProgress();
+  }
+
+  function loadQuestion(){
+    clearState();
+    const item = BANK[order[qIdx]];
+    // 문장과 보기 구성: 두 뜻 중 하나의 예문을 문제 문장으로, 두 정의를 A/B 보기로
+    const pickSentenceIdx = Math.random() < 0.5 ? 0 : 1;
+    const sentenceRaw = item.senses[pickSentenceIdx].ex;
+    const correctIdx = pickSentenceIdx; // 문장을 만든 뜻이 정답
+    const sentence = sentenceRaw.replace(/\b___\b/g, '______'); // 빈칸 더 길게
+
+    // 보기 순서 셔플
+    const options = [0,1];
+    if (Math.random() < 0.5) options.reverse();
+
+    current = {
+      word: item.word,
+      sentence,
+      choices: options.map(i => ({ def: item.senses[i].def, correct: i === correctIdx })),
+      correctIdx: options.indexOf(correctIdx)
+    };
+
+    // 렌더
+    wordTag.textContent = current.word;
+    sentenceEl.innerHTML = sentence.replace('______', '<span class="blank">______</span>') + ` <span class="word-badge">${current.word}</span>`;
+    choiceA.textContent = 'A. ' + current.choices[0].def;
+    choiceB.textContent = 'B. ' + current.choices[1].def;
+    note.textContent = `${qIdx+1}/${TOTAL}`;
+  }
+
+  function clearState(){
+    result.classList.remove('show');
+    result.innerHTML = '';
+    [choiceA, choiceB].forEach(b => { b.disabled = false; b.classList.remove('good','bad'); });
+    nextBtn.disabled = true;
+    hintText.hidden = true;
+  }
+
+  function pick(idx){
+    if(nextBtn.disabled === false) return; // 이미 답안 확정
+    // 채점
+    const correct = idx === current.correctIdx;
+    const btns = [choiceA, choiceB];
+    btns[idx].classList.add(correct ? 'good' : 'bad');
+    btns.forEach((b,i) => b.disabled = true);
+
+    if(correct){
+      score++;
+      scoreEl.textContent = String(score);
+      showResult(true, `정답! <b>${current.word}</b> — ${current.choices[idx].def}`);
+    }else{
+      const correctBtn = btns[current.correctIdx];
+      correctBtn.classList.add('good');
+      const wrongDef = current.choices[idx].def;
+      const rightDef = current.choices[current.correctIdx].def;
+      showResult(false, `오답 😢 선택: <b>${wrongDef}</b><br/>정답: <b>${rightDef}</b>`);
+    }
+    nextBtn.disabled = false;
+  }
+
+  function showResult(ok, msg){
+    result.classList.add('show');
+    result.style.borderColor = ok ? '#bbf7d0' : '#fecaca';
+    result.style.background = ok ? '#f0fdf4' : '#fef2f2';
+    result.innerHTML = msg + `<div style="margin-top:6px;color:var(--muted)">문장: ${current.sentence.replace('______', current.word)}</div>`;
+  }
+
+  function next(){
+    qIdx++;
+    updateProgress();
+    if(qIdx >= TOTAL){
+      endGame();
+    }else{
+      loadQuestion();
+    }
+  }
+
+  function updateProgress(){
+    const pct = Math.round((qIdx / TOTAL) * 100);
+    barFill.style.width = pct + '%';
+  }
+
+  function showHint(){
+    const letter = current.choices[current.correctIdx].def.slice(0,1).toUpperCase();
+    hintText.hidden = false;
+    hintText.textContent = `정답 뜻의 첫 글자: ${letter}`;
+  }
+
+  function endGame(){
+    // 최고점 업데이트
+    if(score > bestScore){
+      bestScore = score;
+      localStorage.setItem(bestKey, String(bestScore));
+    }
+    bestEl.textContent = `(최고 ${bestScore})`;
+
+    // 요약 UI
+    sentenceEl.innerHTML = `결과: <b>${score}/${TOTAL}</b>`;
+    choiceA.textContent = '다시 시작';
+    choiceB.textContent = '홈으로(처음부터)';
+    [choiceA, choiceB].forEach(b => { b.disabled = false; b.classList.remove('good','bad'); });
+    nextBtn.disabled = true;
+    result.classList.remove('show');
+    note.textContent = '완료';
+
+    // 버튼 동작 재바인딩
+    choiceA.onclick = () => { // 다시 시작
+      makeOrder(); loadQuestion();
+      choiceA.onclick = () => pick(0);
+      choiceB.onclick = () => pick(1);
+    };
+    choiceB.onclick = () => { // 완전 초기화
+      localStorage.setItem(bestKey, String(bestScore)); // 보존
+      makeOrder(); loadQuestion();
+      choiceA.onclick = () => pick(0);
+      choiceB.onclick = () => pick(1);
+    };
+  }
+})();
+</script>
+</body>
+</html>
